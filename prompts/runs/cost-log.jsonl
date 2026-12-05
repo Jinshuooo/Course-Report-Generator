@@ -12,3 +12,4 @@
 {"label":"a-v3","system":"prompts/system-v2.md","input":"E:/Downloads/20261114142555-理化生及升学备考辅导-逐字稿文本-1.txt","model":"deepseek-v4-flash","prompt_tokens":25198,"completion_tokens":1750,"cost_cny":0.0644,"seconds":"12.2","at":"2026-11-23T06:43:14.385Z"}
 {"label":"d-v3","system":"prompts/system-v2.md","input":"prompts/cases/case-d-two-subjects.txt","model":"deepseek-v4-flash","prompt_tokens":1886,"completion_tokens":1203,"cost_cny":0.0134,"seconds":"5.9","at":"2026-11-28T13:46:06.924Z"}
 {"label":"d-v4","system":"prompts/system-v2.md","input":"prompts/cases/case-d-two-subjects.txt","model":"deepseek-v4-flash","prompt_tokens":2289,"completion_tokens":2801,"cost_cny":0.027,"seconds":"10.7","at":"2026-11-28T13:56:43.607Z"}
+{"label":"d-v5","system":"prompts/system-v2.md","input":"prompts/cases/case-d-two-subjects.txt","model":"deepseek-v4-flash","prompt_tokens":3049,"completion_tokens":410,"cost_cny":0.0094,"seconds":"2.6","at":"2026-12-05T14:58:30.370Z"}
