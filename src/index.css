@@ -2109,6 +2109,241 @@ textarea.cs-input {
 }
 
 /* ==========================================================================
+   Knowledge point review & output bar
+   ========================================================================== */
+.cs-kp-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+  background-color: var(--color-elevated);
+  border-bottom: 1px solid var(--color-hairline);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+@media (min-width: 640px) {
+  .cs-kp-summary-bar {
+    padding-inline: var(--space-5);
+  }
+}
+
+.cs-kp-summary-label {
+  color: var(--color-ink-2);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.cs-kp-summary-list {
+  color: var(--color-ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.cs-kp-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cs-kp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.cs-kp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.cs-kp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 4px 6px 4px 12px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-elevated);
+  border: 1px solid var(--color-hairline-strong);
+  color: var(--color-ink);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 500;
+}
+
+.cs-kp-chip-text {
+  overflow-wrap: anywhere;
+}
+
+.cs-kp-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-3);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    color var(--dur-quick) var(--ease-out),
+    background-color var(--dur-quick) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cs-kp-chip-remove:hover {
+    color: var(--color-error);
+    background-color: var(--color-error-soft);
+  }
+}
+
+.cs-kp-empty {
+  padding: var(--space-3);
+  border: 1px dashed var(--color-hairline-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-elevated);
+  color: var(--color-ink-2);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.cs-kp-browse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-ink-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--dur-quick) var(--ease-out),
+    background-color var(--dur-quick) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cs-kp-browse-btn:hover {
+    color: var(--color-ink);
+    background-color: var(--color-elevated);
+  }
+}
+
+.cs-kp-add-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cs-kp-add-row .cs-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cs-kp-add-btn {
+  flex-shrink: 0;
+  padding-inline: var(--space-3);
+}
+
+.cs-kp-suggestions {
+  margin-top: var(--space-2);
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-card);
+  max-height: 184px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cs-kp-suggestion-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--color-ink);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  cursor: pointer;
+  transition: background-color var(--dur-quick) var(--ease-out);
+}
+
+.cs-kp-suggestion-item + .cs-kp-suggestion-item {
+  border-top: 1px solid var(--color-hairline);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cs-kp-suggestion-item:hover {
+    background-color: var(--color-elevated);
+  }
+}
+
+.cs-kp-suggestion-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cs-kp-suggestion-action {
+  flex-shrink: 0;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--color-ink-3);
+}
+
+.cs-kp-suggestion-create {
+  font-weight: 500;
+}
+
+.cs-kp-textarea {
+  min-height: 156px;
+}
+
+.cs-kp-hint {
+  margin-top: var(--space-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--color-ink-3);
+}
+
+.cs-kp-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .cs-kp-footer-actions {
+    flex-wrap: wrap;
+  }
+
+  .cs-kp-footer-actions .cs-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ==========================================================================
    Welcome page
    动效：逐字入场 / 滚动分镜 / 磁吸按钮，全部可被 prefers-reduced-motion 降级
    ========================================================================== */

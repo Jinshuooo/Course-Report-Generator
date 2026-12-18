@@ -1,10 +1,12 @@
 import React, { useState, useRef } from 'react';
 import { useAppContext } from '../contexts/AppContext';
-import { streamDeepSeek, type ReportMode } from '../lib/deepseek';
+import { selectKnowledgePoints, streamDeepSeek, type ReportMode } from '../lib/deepseek';
+import { addVocabNames, fetchVocab } from '../lib/knowledge';
 import { Play, Copy, Check, AlertCircle, ClipboardList, Sparkles, FileText, Loader2 } from 'lucide-react';
 import { DynamicSelect } from './DynamicSelect';
 import { SimpleSelect } from './SimpleSelect';
 import { ClassTimePicker } from './ClassTimePicker';
+import { KnowledgeReviewModal } from './KnowledgeReviewModal';
 import { addUsageRecord } from '../lib/usageTracker';
 
 const getDefaultSendTime = (): string => {
@@ -104,6 +106,13 @@ const parseReportForDisplay = (report: string, mode: ReportMode): ParsedReport =
   };
 };
 
+interface KnowledgeReviewSession {
+  subject: string;
+  notes: string;
+  initialVocab: string[];
+  initialSelected: string[];
+}
+
 export const ReportGenerator: React.FC = () => {
   const { apiKey, user, isGuest } = useAppContext();
 
@@ -137,6 +146,9 @@ export const ReportGenerator: React.FC = () => {
   // Generation State
   const [deepseekOutput, setDeepseekOutput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isSelectingKnowledge, setIsSelectingKnowledge] = useState(false);
+  const [reviewSession, setReviewSession] = useState<KnowledgeReviewSession | null>(null);
+  const [confirmedKnowledgePoints, setConfirmedKnowledgePoints] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -148,6 +160,7 @@ export const ReportGenerator: React.FC = () => {
     localStorage.setItem('cs_last_mode', mode);
     // The rendered output belongs to the mode it was generated in.
     setDeepseekOutput('');
+    setConfirmedKnowledgePoints([]);
     setError('');
     setCopied(false);
   };
@@ -198,7 +211,56 @@ export const ReportGenerator: React.FC = () => {
 ${dsOut}`;
   };
 
+  const runStreamGeneration = async (
+    points: string[],
+    notesToUse: string,
+    subjectToUse: string,
+    persistVocab = false
+  ) => {
+    setIsGenerating(true);
+    setError('');
+    setDeepseekOutput('');
+    setCopied(false);
+    setConfirmedKnowledgePoints(points);
+
+    // On mobile, scroll output card into view
+    if (window.innerWidth < 1024 && outputSectionRef.current) {
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      outputSectionRef.current.scrollIntoView({
+        behavior: prefersReduced ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }
+
+    try {
+      if (persistVocab && points.length > 0 && subjectToUse) {
+        await addVocabNames(subjectToUse, points);
+      }
+
+      await streamDeepSeek(
+        apiKey,
+        notesToUse,
+        (chunk) => {
+          setDeepseekOutput((prev) => prev + chunk);
+        },
+        (promptTokens, completionTokens) => {
+          addUsageRecord(promptTokens, completionTokens, user?.id, isGuest);
+        },
+        studentName,
+        reportMode,
+        { subject: subjectToUse, classTime, teacher },
+        points.length > 0 ? points : undefined
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '生成过程中发生错误');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const handleGenerate = async () => {
+    if (isGenerating || isSelectingKnowledge) return;
+
     if (!apiKey) {
       setError('请先在顶部设置中配置 DeepSeek API Key');
       return;
@@ -219,38 +281,65 @@ ${dsOut}`;
       }
     }
 
-    setIsGenerating(true);
-    setError('');
-    setDeepseekOutput('');
+    const trimmedSubject = subject.trim();
+    const notes = contentInput;
 
-    // On mobile, scroll output card into view
-    if (window.innerWidth < 1024 && outputSectionRef.current) {
-      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      outputSectionRef.current.scrollIntoView({
-        behavior: prefersReduced ? 'auto' : 'smooth',
-        block: 'start',
-      });
+    // 科目为空时跳过知识点匹配与审核，按老逻辑直接生成
+    if (!trimmedSubject) {
+      await runStreamGeneration([], notes, '');
+      return;
     }
+
+    setIsSelectingKnowledge(true);
+    setError('');
 
     try {
-      await streamDeepSeek(
+      const vocab = await fetchVocab(trimmedSubject);
+      if (vocab.length === 0) {
+        setReviewSession({
+          subject: trimmedSubject,
+          notes,
+          initialVocab: [],
+          initialSelected: [],
+        });
+        return;
+      }
+
+      const selected = await selectKnowledgePoints(
         apiKey,
-        contentInput,
-        (chunk) => {
-          setDeepseekOutput((prev) => prev + chunk);
-        },
+        trimmedSubject,
+        notes,
+        vocab,
         (promptTokens, completionTokens) => {
           addUsageRecord(promptTokens, completionTokens, user?.id, isGuest);
-        },
-        studentName,
-        reportMode,
-        { subject, classTime, teacher }
+        }
       );
+
+      setReviewSession({
+        subject: trimmedSubject,
+        notes,
+        initialVocab: vocab,
+        initialSelected: selected,
+      });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '生成过程中发生错误');
+      setError(err instanceof Error ? err.message : '匹配知识点时发生错误');
     } finally {
-      setIsGenerating(false);
+      setIsSelectingKnowledge(false);
     }
+  };
+
+  const handleConfirmKnowledgePoints = async (confirmedPoints: string[]) => {
+    if (!reviewSession) return;
+    const { subject: reviewSubject, notes: reviewNotes } = reviewSession;
+    setReviewSession(null);
+    await runStreamGeneration(confirmedPoints, reviewNotes, reviewSubject, true);
+  };
+
+  const handleSkipKnowledgeReview = async () => {
+    if (!reviewSession) return;
+    const { subject: reviewSubject, notes: reviewNotes } = reviewSession;
+    setReviewSession(null);
+    await runStreamGeneration([], reviewNotes, reviewSubject, false);
   };
 
   const handleCopy = async () => {
@@ -299,7 +388,7 @@ ${dsOut}`;
                   type="button"
                   className="cs-mode-option"
                   aria-pressed={reportMode === 'template'}
-                  disabled={isGenerating}
+                  disabled={isGenerating || isSelectingKnowledge}
                   onClick={() => handleModeChange('template')}
                 >
                   模板反馈
@@ -308,7 +397,7 @@ ${dsOut}`;
                   type="button"
                   className="cs-mode-option"
                   aria-pressed={reportMode === 'plain'}
-                  disabled={isGenerating}
+                  disabled={isGenerating || isSelectingKnowledge}
                   onClick={() => handleModeChange('plain')}
                 >
                   普通反馈
@@ -405,11 +494,16 @@ ${dsOut}`;
             <button
               type="button"
               onClick={handleGenerate}
-              disabled={isGenerating || !contentInput.trim()}
-              aria-busy={isGenerating}
+              disabled={isGenerating || isSelectingKnowledge || !contentInput.trim()}
+              aria-busy={isGenerating || isSelectingKnowledge}
               className="cs-btn cs-btn-block"
             >
-              {isGenerating ? (
+              {isSelectingKnowledge ? (
+                <>
+                  <Loader2 size={18} className="cs-spinning" />
+                  <span>正在匹配知识点...</span>
+                </>
+              ) : isGenerating ? (
                 <>
                   <Loader2 size={18} className="cs-spinning" />
                   <span>正在生成课堂报告...</span>
@@ -460,6 +554,13 @@ ${dsOut}`;
               </button>
             )}
           </div>
+
+          {confirmedKnowledgePoints.length > 0 && (
+            <div className="cs-kp-summary-bar" aria-label="本次确认的知识点">
+              <span className="cs-kp-summary-label">知识点：</span>
+              <span className="cs-kp-summary-list">{confirmedKnowledgePoints.join(' · ')}</span>
+            </div>
+          )}
 
           {/* Report Paper Surface */}
           <div className="cs-output-content-wrap cs-output-paper">
@@ -554,11 +655,16 @@ ${dsOut}`;
         <button
           type="button"
           onClick={handleGenerate}
-          disabled={isGenerating || !contentInput.trim()}
-          aria-busy={isGenerating}
+          disabled={isGenerating || isSelectingKnowledge || !contentInput.trim()}
+          aria-busy={isGenerating || isSelectingKnowledge}
           className="cs-btn cs-btn-block"
         >
-          {isGenerating ? (
+          {isSelectingKnowledge ? (
+            <>
+              <Loader2 size={18} className="cs-spinning" />
+              <span>匹配知识点...</span>
+            </>
+          ) : isGenerating ? (
             <>
               <Loader2 size={18} className="cs-spinning" />
               <span>正在生成...</span>
@@ -571,6 +677,22 @@ ${dsOut}`;
           )}
         </button>
       </div>
+
+      {reviewSession && (
+        <KnowledgeReviewModal
+          subject={reviewSession.subject}
+          notes={reviewSession.notes}
+          apiKey={apiKey}
+          initialVocab={reviewSession.initialVocab}
+          initialSelected={reviewSession.initialSelected}
+          onClose={() => setReviewSession(null)}
+          onConfirm={handleConfirmKnowledgePoints}
+          onSkip={handleSkipKnowledgeReview}
+          onUsage={(promptTokens, completionTokens) => {
+            addUsageRecord(promptTokens, completionTokens, user?.id, isGuest);
+          }}
+        />
+      )}
     </>
   );
 };

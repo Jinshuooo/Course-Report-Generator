@@ -24,6 +24,12 @@ export const SYSTEM_PROMPT = `你是一位 K12 课外辅导老师，要把一节
 
 判断标准只有一句：家长想知道"这节课学了什么、孩子掌握到什么程度、接下来怎么改"，不想知道"这节课是怎么上的"。
 
+## 知识点来源（有【知识点清单】时生效）
+
+1. 反馈里出现的知识点名称必须逐字来自【知识点清单】，不得改写、不得新增、不得合并
+2. 【课堂材料】只用于判断学生对每个知识点的掌握程度；材料里的具体例子、题目、讲解过程不写进反馈
+3. 清单里的知识点如果在材料里找不到掌握信息，只写名称，不要编掌握程度
+
 # 三、怎么写
 
 ## 语气与措辞
@@ -117,6 +123,12 @@ export const PLAIN_SYSTEM_PROMPT = `你是一位 K12 课外辅导老师，现在
 
 用户会给你【课程信息】和【课堂材料】。材料可能是课堂摘要、录音逐字稿、试卷或作业情况，也可能只有几条零散记录。先判断材料属于哪一种、信息量有多少，再决定怎么写。
 
+# 知识点来源（有【知识点清单】时生效）
+
+1. 反馈里出现的知识点名称必须逐字来自【知识点清单】，不得改写、不得新增、不得合并
+2. 【课堂材料】只用于判断学生对每个知识点的掌握程度；材料里的具体例子、题目、讲解过程不写进反馈
+3. 清单里的知识点如果在材料里找不到掌握信息，只写名称，不要编掌握程度
+
 # 整体形态
 
 第一行固定写：
@@ -189,8 +201,111 @@ export const PLAIN_SYSTEM_PROMPT = `你是一位 K12 课外辅导老师，现在
 
 最后带领梓阳做了四边形面积计算专题中"一面靠墙计算面积"的题型。梓阳能够理解题意并独立解题，说明他已经完全掌握了这种题型。
 
-这节课总体来说还是很不错的，语文阅读周四继续加强。
-`;
+这节课总体来说还是很不错的，语文阅读周四继续加强。`;
+
+const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
+const DEEPSEEK_MODEL = 'deepseek-v4-flash';
+
+const SELECT_KNOWLEDGE_PROMPT = `你是教研助理。请根据老师提供的【组织稿】，从【知识点词表】里选出这份稿子实际涉及的知识点。
+
+要求：
+1. 只能从【知识点词表】里选择，名称必须与词表逐字完全一致，不能改写、不能造新词、不能合并拆分。
+2. 只选组织稿里确实讲到、练到的知识点，宁少勿多；顺口提到但未展开的内容不要选。
+3. 按照这些知识点在组织稿中出现的先后顺序排列，不要重复。
+4. 如果词表中没有任何知识点与组织稿匹配，返回空数组。
+5. 只输出 JSON，不要输出解释、前言或多余文字，格式严格为：
+{"points": ["..."]}`;
+
+export const parseSelectedKnowledgePoints = (rawContent: string, vocab: string[]): string[] => {
+  const trimmed = rawContent.trim();
+  if (!trimmed || vocab.length === 0) return [];
+
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start === -1 || end <= start) {
+      console.error('Failed to parse knowledge points JSON:', rawContent);
+      return [];
+    }
+    try {
+      parsed = JSON.parse(candidate.slice(start, end + 1));
+    } catch (err) {
+      console.error('Failed to parse knowledge points JSON:', rawContent, err);
+      return [];
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as { points?: unknown }).points)) {
+    return [];
+  }
+
+  const vocabSet = new Set(vocab);
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const item of (parsed as { points: unknown[] }).points) {
+    if (typeof item !== 'string') continue;
+    if (!vocabSet.has(item) || seen.has(item)) continue;
+    seen.add(item);
+    result.push(item);
+  }
+
+  return result;
+};
+
+export const selectKnowledgePoints = async (
+  apiKey: string,
+  subject: string,
+  notes: string,
+  vocab: string[],
+  onUsage?: (promptTokens: number, completionTokens: number) => void
+): Promise<string[]> => {
+  if (vocab.length === 0 || !notes.trim()) return [];
+
+  const userContent = [
+    `【科目】\n${subject.trim()}`,
+    `【知识点词表】\n${vocab.join('\n')}`,
+    `【组织稿】\n${notes}`,
+  ].join('\n\n');
+
+  const response = await fetch(DEEPSEEK_API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: DEEPSEEK_MODEL,
+      messages: [
+        { role: 'system', content: SELECT_KNOWLEDGE_PROMPT },
+        { role: 'user', content: userContent }
+      ],
+      stream: false,
+      temperature: 0.2,
+    })
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.error?.message || `请求失败: ${response.status}`);
+  }
+
+  const data = await response.json();
+  if (data.usage && onUsage) {
+    onUsage(data.usage.prompt_tokens ?? 0, data.usage.completion_tokens ?? 0);
+  }
+
+  const content = data.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') return [];
+
+  return parseSelectedKnowledgePoints(content, vocab);
+};
 
 export type ReportMode = 'template' | 'plain';
 
@@ -207,7 +322,8 @@ export const streamDeepSeek = async (
   onUsage?: (promptTokens: number, completionTokens: number) => void,
   studentName?: string,
   mode: ReportMode = 'template',
-  meta?: CourseMeta
+  meta?: CourseMeta,
+  knowledgePoints?: string[]
 ) => {
   const sections: string[] = [];
 
@@ -228,20 +344,29 @@ export const streamDeepSeek = async (
     sections.push(`【课程信息】\n${metaLines.join('\n')}`);
   }
 
+  const cleanKnowledgePoints = (knowledgePoints ?? []).map((p) => p.trim()).filter(Boolean);
+  if (cleanKnowledgePoints.length > 0) {
+    sections.push(
+      `【知识点清单】（反馈里的知识点名称只能来自这里，逐字使用，不得改写、不得新增）\n${cleanKnowledgePoints
+        .map((point, index) => `${index + 1}. ${point}`)
+        .join('\n')}`
+    );
+  }
+
   sections.push(`【课堂材料】\n${prompt}`);
 
   const userContent = sections.join('\n\n');
 
   const systemPrompt = mode === 'plain' ? PLAIN_SYSTEM_PROMPT : SYSTEM_PROMPT;
 
-  const response = await fetch('https://api.deepseek.com/chat/completions', {
+  const response = await fetch(DEEPSEEK_API_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${apiKey}`
     },
     body: JSON.stringify({
-      model: 'deepseek-v4-flash',
+      model: DEEPSEEK_MODEL,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userContent }
@@ -259,16 +384,16 @@ export const streamDeepSeek = async (
 
   const reader = response.body?.getReader();
   const decoder = new TextDecoder();
-  
+
   if (!reader) throw new Error('无法读取流');
 
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    
+
     const chunkStr = decoder.decode(value, { stream: true });
     const lines = chunkStr.split('\n');
-    
+
     for (const line of lines) {
       if (line.startsWith('data: ') && line !== 'data: [DONE]') {
         try {
