@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useAppContext } from '../contexts/AppContext';
 import { selectKnowledgePoints, streamDeepSeek, type ReportMode } from '../lib/deepseek';
 import { addVocabNames, fetchVocab } from '../lib/knowledge';
+import { fetchUserPrompt } from '../lib/promptStore';
 import { Play, Copy, Check, AlertCircle, ClipboardList, Sparkles, FileText, Loader2 } from 'lucide-react';
 import { DynamicSelect } from './DynamicSelect';
 import { SimpleSelect } from './SimpleSelect';
@@ -237,6 +238,8 @@ ${dsOut}`;
         await addVocabNames(subjectToUse, points);
       }
 
+      const customPrompt = await fetchUserPrompt(reportMode);
+
       await streamDeepSeek(
         apiKey,
         notesToUse,
@@ -249,7 +252,8 @@ ${dsOut}`;
         studentName,
         reportMode,
         { subject: subjectToUse, classTime, teacher },
-        points.length > 0 ? points : undefined
+        points.length > 0 ? points : undefined,
+        customPrompt || undefined
       );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '生成过程中发生错误');

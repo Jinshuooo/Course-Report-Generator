@@ -323,7 +323,8 @@ export const streamDeepSeek = async (
   studentName?: string,
   mode: ReportMode = 'template',
   meta?: CourseMeta,
-  knowledgePoints?: string[]
+  knowledgePoints?: string[],
+  systemPromptOverride?: string
 ) => {
   const sections: string[] = [];
 
@@ -357,7 +358,12 @@ export const streamDeepSeek = async (
 
   const userContent = sections.join('\n\n');
 
-  const systemPrompt = mode === 'plain' ? PLAIN_SYSTEM_PROMPT : SYSTEM_PROMPT;
+  const systemPrompt =
+    systemPromptOverride && systemPromptOverride.trim()
+      ? systemPromptOverride
+      : mode === 'plain'
+        ? PLAIN_SYSTEM_PROMPT
+        : SYSTEM_PROMPT;
 
   const response = await fetch(DEEPSEEK_API_URL, {
     method: 'POST',

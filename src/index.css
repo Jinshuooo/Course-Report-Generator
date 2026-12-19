@@ -1915,6 +1915,74 @@ textarea.cs-input {
   opacity: 1;
 }
 
+.cs-prompt-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cs-textarea,
+textarea.cs-input.cs-prompt-textarea {
+  height: auto;
+  min-height: 128px;
+  padding: var(--space-3);
+  line-height: var(--lh-body);
+  resize: vertical;
+}
+
+textarea.cs-input.cs-prompt-textarea {
+  height: 260px;
+  min-height: 200px;
+  max-height: 50dvh;
+  overflow-y: auto;
+  font-size: 16px;
+  line-height: 1.65;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-hairline-strong) transparent;
+}
+
+@media (min-width: 640px) {
+  textarea.cs-input.cs-prompt-textarea {
+    font-size: var(--fs-label);
+    line-height: 1.65;
+  }
+}
+
+.cs-prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--space-6);
+}
+
+.cs-prompt-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--color-ink-3);
+}
+
+.cs-prompt-status.is-saving {
+  color: var(--color-ink-2);
+}
+
+.cs-prompt-status.is-saved {
+  color: var(--color-success);
+}
+
+.cs-prompt-status.is-error {
+  color: var(--color-error);
+}
+
+.cs-prompt-reset-btn {
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cs-stagger-item,
   .cs-auth-message-box {
