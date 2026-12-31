@@ -325,7 +325,7 @@ export const streamDeepSeek = async (
   mode: ReportMode = 'template',
   meta?: CourseMeta,
   knowledgePoints?: string[],
-  systemPromptOverride?: string
+  systemPrompt?: string
 ) => {
   const sections: string[] = [];
 
@@ -359,9 +359,9 @@ export const streamDeepSeek = async (
 
   const userContent = sections.join('\n\n');
 
-  const systemPrompt =
-    systemPromptOverride && systemPromptOverride.trim()
-      ? systemPromptOverride
+  const finalSystemPrompt =
+    systemPrompt && systemPrompt.trim()
+      ? systemPrompt
       : mode === 'plain'
         ? PLAIN_SYSTEM_PROMPT
         : SYSTEM_PROMPT;
@@ -375,7 +375,7 @@ export const streamDeepSeek = async (
     body: JSON.stringify({
       model: DEEPSEEK_MODEL,
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: finalSystemPrompt },
         { role: 'user', content: userContent }
       ],
       stream: true,

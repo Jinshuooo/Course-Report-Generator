@@ -1,13 +1,43 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useAppContext } from '../contexts/AppContext';
-import { selectKnowledgePoints, streamDeepSeek, type ReportMode } from '../lib/deepseek';
+import {
+  PLAIN_SYSTEM_PROMPT,
+  SYSTEM_PROMPT,
+  selectKnowledgePoints,
+  streamDeepSeek,
+  type ReportMode,
+} from '../lib/deepseek';
 import { addVocabNames, fetchVocab } from '../lib/knowledge';
-import { fetchUserPrompt } from '../lib/promptStore';
-import { Play, Copy, Check, AlertCircle, ClipboardList, Sparkles, FileText, Loader2 } from 'lucide-react';
+import {
+  PROMPT_BASE_VERSION,
+  assembleSystemPrompt,
+  buildPersonalizationBlock,
+  fetchActivePersonalization,
+  type ActivePersonalization,
+} from '../lib/personalization';
+import {
+  confirmReport,
+  createReport,
+  requestPromptLearning,
+  saveReportDraft,
+} from '../lib/reports';
+import {
+  Play,
+  Copy,
+  Check,
+  AlertCircle,
+  ClipboardList,
+  Sparkles,
+  FileText,
+  Loader2,
+  Pencil,
+  Clock,
+} from 'lucide-react';
 import { DynamicSelect } from './DynamicSelect';
 import { SimpleSelect } from './SimpleSelect';
 import { ClassTimePicker } from './ClassTimePicker';
 import { KnowledgeReviewModal } from './KnowledgeReviewModal';
+import { ReportHistoryModal } from './ReportHistoryModal';
 import { addUsageRecord } from '../lib/usageTracker';
 
 const getDefaultSendTime = (): string => {
@@ -114,6 +144,70 @@ interface KnowledgeReviewSession {
   initialSelected: string[];
 }
 
+const DRAFT_SAVE_DEBOUNCE_MS = 1200;
+
+interface FinalReportInputs {
+  reportMode: ReportMode;
+  studentName: string;
+  sendTime: string;
+  subject: string;
+  classTime: string;
+  teacher: string;
+  homework: string;
+}
+
+/**
+ * Builds the complete report text (greeting / meta / homework included) from
+ * raw model output. Pure so it can run on a local accumulator right after the
+ * stream finishes, without waiting for React state to settle.
+ */
+const buildFinalReport = (rawOutput: string, inputs: FinalReportInputs): string => {
+  if (!rawOutput) return '';
+  const { reportMode, studentName, sendTime, subject, classTime, teacher, homework } = inputs;
+
+  if (reportMode === 'plain') {
+    const dsOut = rawOutput.trim();
+    if (!dsOut) return '';
+    return homework.trim()
+      ? `${dsOut}\n\n本次布置的作业：${homework.trim()}`
+      : dsOut;
+  }
+
+  let dsOut = rawOutput.trim();
+
+  // Check how many points exist to append homework if applicable.
+  if (homework.trim()) {
+    let nextNum;
+    const matches = dsOut.match(/^(\d+)\./gm);
+    if (matches && matches.length > 0) {
+      const lastNum = parseInt(matches[matches.length - 1], 10);
+      nextNum = lastNum + 1;
+    } else {
+      // Fallback, see if there's any numbered item
+      nextNum = dsOut.split('\n').filter(line => /^\d+\./.test(line)).length + 1;
+    }
+
+    // Remove trailing newlines
+    dsOut = dsOut.replace(/\n+$/, '');
+
+    // Remove blank lines between numbered items
+    dsOut = dsOut.replace(/\n\s*\n/g, '\n');
+
+    dsOut += `\n${nextNum}. 作业：${homework}`;
+  } else {
+    // Even if no homework, remove blank lines between numbered items
+    dsOut = dsOut.replace(/\n\s*\n/g, '\n');
+  }
+
+  return `${studentName}家长，${sendTime}好呀
+以下是${subject}课堂反馈，请查收～🌸
+时间：${classTime}
+科目：${subject}
+教师：${teacher}
+
+${dsOut}`;
+};
+
 export const ReportGenerator: React.FC = () => {
   const { apiKey, user, isGuest } = useAppContext();
 
@@ -153,64 +247,64 @@ export const ReportGenerator: React.FC = () => {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
+  // Report persistence & editing state
+  const [reportId, setReportId] = useState<string | null>(null);
+  const [reportText, setReportText] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftSaveStatus, setDraftSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [showHistory, setShowHistory] = useState(false);
+
   const outputSectionRef = useRef<HTMLDivElement>(null);
+  const draftTimerRef = useRef<number | null>(null);
+  const pendingDraftRef = useRef<string | null>(null);
+  const draftSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (draftTimerRef.current) {
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const clearDraftTimer = () => {
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    pendingDraftRef.current = null;
+  };
 
   const handleModeChange = (mode: ReportMode) => {
     if (mode === reportMode) return;
     setReportMode(mode);
     localStorage.setItem('cs_last_mode', mode);
     // The rendered output belongs to the mode it was generated in.
+    clearDraftTimer();
     setDeepseekOutput('');
     setConfirmedKnowledgePoints([]);
     setError('');
     setCopied(false);
+    setReportId(null);
+    setReportText('');
+    setIsEditing(false);
+    setDraftSaveStatus('idle');
   };
 
-  const getFinalReport = () => {
-    if (!deepseekOutput) return '';
-
-    if (reportMode === 'plain') {
-      const dsOut = deepseekOutput.trim();
-      if (!dsOut) return '';
-      return homework.trim()
-        ? `${dsOut}\n\n本次布置的作业：${homework.trim()}`
-        : dsOut;
-    }
-
-    let dsOut = deepseekOutput.trim();
-
-    // Check how many points exist to append homework if applicable.
-    if (homework.trim()) {
-      let nextNum;
-      const matches = dsOut.match(/^(\d+)\./gm);
-      if (matches && matches.length > 0) {
-        const lastNum = parseInt(matches[matches.length - 1], 10);
-        nextNum = lastNum + 1;
-      } else {
-        // Fallback, see if there's any numbered item
-        nextNum = dsOut.split('\n').filter(line => /^\d+\./.test(line)).length + 1;
-      }
-
-      // Remove trailing newlines
-      dsOut = dsOut.replace(/\n+$/, '');
-
-      // Remove blank lines between numbered items
-      dsOut = dsOut.replace(/\n\s*\n/g, '\n');
-
-      dsOut += `\n${nextNum}. 作业：${homework}`;
-    } else {
-      // Even if no homework, remove blank lines between numbered items
-      dsOut = dsOut.replace(/\n\s*\n/g, '\n');
-    }
-
-    return `${studentName}家长，${sendTime}好呀
-以下是${subject}课堂反馈，请查收～🌸
-时间：${classTime}
-科目：${subject}
-教师：${teacher}
-
-${dsOut}`;
-  };
+  const getFinalReport = () =>
+    buildFinalReport(deepseekOutput, {
+      reportMode,
+      studentName,
+      sendTime,
+      subject,
+      classTime,
+      teacher,
+      homework,
+    });
 
   const runStreamGeneration = async (
     points: string[],
@@ -223,6 +317,11 @@ ${dsOut}`;
     setDeepseekOutput('');
     setCopied(false);
     setConfirmedKnowledgePoints(points);
+    clearDraftTimer();
+    setReportId(null);
+    setReportText('');
+    setIsEditing(false);
+    setDraftSaveStatus('idle');
 
     // On mobile, scroll output card into view
     if (window.innerWidth < 1024 && outputSectionRef.current) {
@@ -238,13 +337,30 @@ ${dsOut}`;
         await addVocabNames(subjectToUse, points);
       }
 
-      const customPrompt = await fetchUserPrompt(reportMode);
+      const loggedIn = Boolean(user && !isGuest);
+      let pers: ActivePersonalization | null = null;
+      if (loggedIn) {
+        pers = await fetchActivePersonalization(reportMode);
+      }
 
+      const personalizationEnabled = Boolean(pers?.enabled);
+      const personalizationBlock =
+        personalizationEnabled && pers
+          ? buildPersonalizationBlock(pers.rendered, pers.manualNote)
+          : '';
+      const basePrompt = reportMode === 'plain' ? PLAIN_SYSTEM_PROMPT : SYSTEM_PROMPT;
+      const systemPrompt =
+        personalizationEnabled && pers
+          ? assembleSystemPrompt(basePrompt, pers.rendered, pers.manualNote)
+          : basePrompt;
+
+      let fullOutput = '';
       await streamDeepSeek(
         apiKey,
         notesToUse,
         (chunk) => {
-          setDeepseekOutput((prev) => prev + chunk);
+          fullOutput += chunk;
+          setDeepseekOutput(fullOutput);
         },
         (promptTokens, completionTokens) => {
           addUsageRecord(promptTokens, completionTokens, user?.id, isGuest);
@@ -253,8 +369,38 @@ ${dsOut}`;
         reportMode,
         { subject: subjectToUse, classTime, teacher },
         points.length > 0 ? points : undefined,
-        customPrompt || undefined
+        systemPrompt
       );
+
+      const finalText = buildFinalReport(fullOutput, {
+        reportMode,
+        studentName,
+        sendTime,
+        subject: subjectToUse,
+        classTime,
+        teacher,
+        homework,
+      });
+      setReportText(finalText);
+
+      if (loggedIn && finalText) {
+        const id = await createReport({
+          mode: reportMode,
+          studentName,
+          subject: subjectToUse,
+          teacherLabel: teacher,
+          classTime,
+          homework,
+          material: notesToUse,
+          knowledgePoints: points,
+          generatedContent: finalText,
+          aiBody: fullOutput,
+          basePromptVersion: PROMPT_BASE_VERSION,
+          personalizationVersion: personalizationEnabled && pers ? pers.version : null,
+          personalizationSnapshot: personalizationBlock,
+        });
+        if (id && mountedRef.current) setReportId(id);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '生成过程中发生错误');
     } finally {
@@ -346,8 +492,50 @@ ${dsOut}`;
     await runStreamGeneration([], reviewNotes, reviewSubject, false);
   };
 
+  const persistDraft = (id: string, content: string) => {
+    const seq = ++draftSeqRef.current;
+    setDraftSaveStatus('saving');
+    void saveReportDraft(id, content).then((ok) => {
+      if (!mountedRef.current || draftSeqRef.current !== seq) return;
+      setDraftSaveStatus(ok ? 'saved' : 'idle');
+    });
+  };
+
+  const handleReportTextChange = (value: string) => {
+    setReportText(value);
+    if (!user || isGuest || !reportId) return;
+
+    pendingDraftRef.current = value;
+    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    setDraftSaveStatus('saving');
+    draftTimerRef.current = window.setTimeout(() => {
+      draftTimerRef.current = null;
+      pendingDraftRef.current = null;
+      persistDraft(reportId, value);
+    }, DRAFT_SAVE_DEBOUNCE_MS);
+  };
+
+  const handleToggleEditing = () => {
+    if (isEditing) {
+      if (draftTimerRef.current) {
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+        const pending = pendingDraftRef.current;
+        pendingDraftRef.current = null;
+        if (pending !== null && reportId && user && !isGuest) {
+          persistDraft(reportId, pending);
+        }
+      }
+      setIsEditing(false);
+      return;
+    }
+    if (!reportText) setReportText(getFinalReport());
+    setDraftSaveStatus('idle');
+    setIsEditing(true);
+  };
+
   const handleCopy = async () => {
-    const textToCopy = getFinalReport();
+    const textToCopy = reportText || getFinalReport();
     if (!textToCopy) return;
 
     try {
@@ -356,11 +544,32 @@ ${dsOut}`;
       setTimeout(() => setCopied(false), 1600);
     } catch (err) {
       console.error('Failed to copy text:', err);
+      return;
+    }
+
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    pendingDraftRef.current = null;
+
+    if (user && !isGuest && reportId) {
+      const id = reportId;
+      void (async () => {
+        try {
+          await confirmReport(id, textToCopy);
+          requestPromptLearning(id);
+        } catch (err) {
+          console.warn('confirm failed', err);
+        }
+      })();
     }
   };
 
-  const parsedReport = deepseekOutput
-    ? parseReportForDisplay(getFinalReport(), reportMode)
+  const hasOutput = Boolean(reportText || deepseekOutput);
+  const displayText = reportText || getFinalReport();
+  const parsedReport = hasOutput && !isEditing
+    ? parseReportForDisplay(displayText, reportMode)
     : null;
 
   return (
@@ -537,26 +746,53 @@ ${dsOut}`;
               <h2 id="output-card-title" className="cs-section-title">课堂反馈</h2>
             </div>
 
-            {deepseekOutput && !isGenerating && (
-              <button
-                type="button"
-                onClick={handleCopy}
-                className={`cs-btn cs-btn-secondary cs-btn-sm ${copied ? 'cs-btn-success' : ''}`}
-                aria-label={copied ? '已复制到剪贴板' : '复制反馈文本'}
-              >
-                {copied ? (
-                  <>
-                    <Check size={16} className="cs-pop" />
-                    <span aria-live="polite">已复制</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={16} />
-                    <span>复制文本</span>
-                  </>
-                )}
-              </button>
-            )}
+            <div className="cs-output-actions">
+              {hasOutput && !isGenerating && (
+                <button
+                  type="button"
+                  onClick={handleToggleEditing}
+                  className="cs-btn cs-btn-secondary cs-btn-sm"
+                  aria-pressed={isEditing}
+                  aria-label={isEditing ? '完成编辑' : '编辑反馈文本'}
+                >
+                  {isEditing ? <Check size={16} /> : <Pencil size={16} />}
+                  <span>{isEditing ? '完成' : '编辑'}</span>
+                </button>
+              )}
+
+              {hasOutput && !isGenerating && (
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className={`cs-btn cs-btn-secondary cs-btn-sm ${copied ? 'cs-btn-success' : ''}`}
+                  aria-label={copied ? '已复制到剪贴板' : '复制反馈文本'}
+                >
+                  {copied ? (
+                    <>
+                      <Check size={16} className="cs-pop" />
+                      <span aria-live="polite">已复制</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={16} />
+                      <span>复制文本</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {user && !isGuest && (
+                <button
+                  type="button"
+                  onClick={() => setShowHistory(true)}
+                  className="cs-btn cs-btn-secondary cs-btn-sm"
+                  aria-label="历史报告"
+                >
+                  <Clock size={16} />
+                  <span>历史</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {confirmedKnowledgePoints.length > 0 && (
@@ -568,7 +804,36 @@ ${dsOut}`;
 
           {/* Report Paper Surface */}
           <div className="cs-output-content-wrap cs-output-paper">
-            {parsedReport ? (
+            {isEditing ? (
+              <div className="cs-report-editor">
+                <textarea
+                  value={reportText}
+                  onChange={(e) => handleReportTextChange(e.target.value)}
+                  className="cs-input cs-report-editor-input"
+                  aria-label="编辑反馈文本"
+                  spellCheck={false}
+                />
+                {user && !isGuest && reportId && draftSaveStatus !== 'idle' && (
+                  <div
+                    className={`cs-prompt-status cs-report-editor-status is-${draftSaveStatus}`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {draftSaveStatus === 'saving' ? (
+                      <>
+                        <Loader2 size={13} className="cs-spinning" aria-hidden="true" />
+                        <span>保存中…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check size={13} aria-hidden="true" />
+                        <span>已保存</span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : parsedReport ? (
               <article className="cs-report cs-state-in" aria-busy={isGenerating}>
                 <header className="cs-report-letterhead">
                   <p className="cs-report-greeting">{parsedReport.greeting}</p>
@@ -696,6 +961,10 @@ ${dsOut}`;
             addUsageRecord(promptTokens, completionTokens, user?.id, isGuest);
           }}
         />
+      )}
+
+      {showHistory && (
+        <ReportHistoryModal mode={reportMode} onClose={() => setShowHistory(false)} />
       )}
     </>
   );
