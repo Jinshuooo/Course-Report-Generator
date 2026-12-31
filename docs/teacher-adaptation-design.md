@@ -294,7 +294,7 @@ isMeaningfulEdit = editSpan >= 6
 8. 调 DeepSeek（`response_format: json_object`，temperature 0.2，max_tokens 2000，模型 `DEEPSEEK_MODEL` 默认 `deepseek-v4-flash`）。
 9. **安全闸**：模型返回空规则集但库里原本有生效规则 → 抛错（不清空规则库）。
 10. `applyLearnedRules(current, learned, today)` → 确定性收口（见 §7）。
-11. `renderPersonalization(merged)` 与当前 `rendered` 不同 → RPC `apply_teacher_prompt_version` 发布新版本（`source` = `summary` / `consolidation`）；相同 → 不发版本。
+11. `merged` 规则库（`JSON.stringify(merged)`）与当前 `currentRules` 不同 → RPC `apply_teacher_prompt_version` 发布新版本（`source` = `summary` / `consolidation`）；相同 → 不发版本。**不能只看 `rendered`**：全是 candidate 时 `rendered` 为空，只看 rendered 会让候选规则丢掉、永远无法累计证据转正。
 12. 标记样本 `included_in_summary=true` + `summary_job_id`（reports 和 report_revisions 都标）。
 13. 结束 job：`succeeded`（版本变了）/ `no_change` / `failed`（带 error，样本保持未消费，下次 cron 重试）。
 
@@ -529,6 +529,8 @@ const handleCopy = async () => {
 
 1. **建表**：Supabase SQL Editor 执行 `supabase/migrations/20261227_teacher_adaptation.sql`（幂等）。
 2. **部署函数**：`supabase functions deploy summarize-teacher-prompt --no-verify-jwt`
+   - 浏览器直连会先发 CORS 预检（`OPTIONS`），函数必须自己处理并返回 `Access-Control-Allow-*`（`index.ts` 的 `CORS_HEADERS` / `OPTIONS` 分支）；否则预检 405，真正的 POST 根本不会发出。
+   - 控制台 Via Editor 部署（单文件 bundle）时，要在函数 Settings 里把 **Verify JWT with legacy secret** 关掉并 Save，否则网关直接 401 `UNAUTHORIZED_NO_AUTH_HEADER`，cron 的 `x-cron-secret` 进不来。
 3. **配 secrets**：`supabase secrets set CRON_SECRET=<随机串> DEEPSEEK_API_KEY=<平台兜底 key，可选>`
 4. **开定时**：SQL Editor 执行 `create extension if not exists pg_cron;`、`create extension if not exists pg_net with schema extensions;`、`select vault.create_secret('<同一个 CRON_SECRET>', 'prompt_cron_secret');`，再把 migration 末尾注释里的两条 `cron.schedule` 取消注释执行（替换 `<project-ref>`）。
 5. **前端发版**：`npm run build` → 部署；`version.ts` / `package.json` → 1.4.0。

@@ -67,10 +67,19 @@ interface RunResult {
   error?: string;
 }
 
+// 浏览器直连函数会先发 CORS 预检（OPTIONS）；不处理的话预检拿不到放行头，
+// 真正的 POST 根本不会发出（日志里只看到一条 405 OPTIONS）。
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Max-Age': '86400',
+};
+
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
   });
 
 /** 北京时间（Asia/Shanghai）的 YYYY-MM-DD */
@@ -83,6 +92,7 @@ const isMode = (v: unknown): v is Mode => v === 'template' || v === 'plain';
 // 入口
 // ------------------------------------------------------------
 Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { status: 200, headers: CORS_HEADERS });
   if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -285,7 +295,10 @@ async function runForTeacher(
     const rendered = renderPersonalization(merged);
 
     let versionAfter: number | null = versionBefore;
-    if (rendered !== ((active?.rendered as string | undefined) ?? '')) {
+    // 规则库有变化就存新版本（含 candidate）—— 候选规则必须留档，下一次样本才能累计证据转正；
+    // 只看 rendered 是否变化的话，全是 candidate 时 rendered 为空，候选会丢。
+    const rulesChanged = JSON.stringify(merged) !== JSON.stringify(currentRules);
+    if (rulesChanged) {
       const basePromptVersion =
         opts.basePromptVersion || (await resolveBasePromptVersion(teacherId, active?.base_prompt_version));
       const { data: newVersion, error: applyErr } = await admin.rpc('apply_teacher_prompt_version', {
