@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Clock, Copy, FileDiff, Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Clock, Copy, Ellipsis, FileDiff, Loader2 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import type { ReportMode } from '../lib/deepseek';
 import { REPORT_PAGE_SIZE, listReports, type ReportRecord } from '../lib/reports';
@@ -437,7 +437,9 @@ export const ReportHistoryModal: React.FC<ReportHistoryModalProps> = ({ mode, on
                 <>
                   <div className="cs-history-diff-bar">
                     <span className="cs-history-diff-path">
-                      初稿 <span className="cs-history-diff-arrow">→</span> 终稿
+                      <span>初稿</span>
+                      <ArrowRight size={12} className="cs-history-diff-arrow" aria-hidden="true" />
+                      <span>终稿</span>
                     </span>
                     <span className="cs-history-diff-stat">
                       <span className="cs-history-diff-stat-add">+{diff.addedChars}</span>
@@ -465,7 +467,7 @@ export const ReportHistoryModal: React.FC<ReportHistoryModalProps> = ({ mode, on
                               })
                             }
                           >
-                            <span className="cs-history-diff-fold-dots">⋯</span>
+                            <Ellipsis size={14} className="cs-history-diff-fold-dots" aria-hidden="true" />
                             <span>已省略 {item.count} 行未改动</span>
                             <span className="cs-history-diff-fold-btn">展开</span>
                           </button>

@@ -2959,6 +2959,7 @@ textarea.cs-input.cs-report-editor-input {
 }
 
 .cs-history-diff-arrow {
+  flex-shrink: 0;
   color: var(--color-ink-3);
 }
 
@@ -3079,7 +3080,7 @@ textarea.cs-input.cs-report-editor-input {
 }
 
 .cs-history-diff-fold-dots {
-  letter-spacing: 2px;
+  flex-shrink: 0;
 }
 
 .cs-history-diff-fold-btn {
