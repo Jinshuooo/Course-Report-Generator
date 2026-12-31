@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Loader2, RotateCcw, Trash2 } from 'lucide-react';
 import { useAppContext } from '../contexts/AppContext';
 import { PLAIN_SYSTEM_PROMPT, SYSTEM_PROMPT, type ReportMode } from '../lib/deepseek';
 import {
@@ -220,7 +220,10 @@ export const PersonalizationPanel: React.FC = () => {
         <>
           <div className="cs-kp-empty">登录后开启个性化提示词</div>
           <details className="cs-prompt-details">
-            <summary className="cs-prompt-details-summary">系统默认提示词（只读）</summary>
+            <summary className="cs-prompt-details-summary">
+              系统默认提示词（只读）
+              <ChevronDown size={16} className="cs-prompt-details-chevron" aria-hidden="true" />
+            </summary>
             <pre className="cs-prompt-preview">{basePrompt}</pre>
           </details>
         </>
@@ -232,7 +235,10 @@ export const PersonalizationPanel: React.FC = () => {
       ) : (
         <>
           <details className="cs-prompt-details">
-            <summary className="cs-prompt-details-summary">系统默认提示词（只读）</summary>
+            <summary className="cs-prompt-details-summary">
+              系统默认提示词（只读）
+              <ChevronDown size={16} className="cs-prompt-details-chevron" aria-hidden="true" />
+            </summary>
             <pre className="cs-prompt-preview">{basePrompt}</pre>
           </details>
 
