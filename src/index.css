@@ -3104,14 +3104,37 @@ textarea.cs-input.cs-report-editor-input {
 }
 
 .cs-prompt-details-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   font-weight: 500;
   color: var(--color-ink-2);
   cursor: pointer;
-  list-style-position: inside;
+  list-style: none;
   user-select: none;
+}
+
+.cs-prompt-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.cs-prompt-details-summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-right: 1.5px solid var(--color-ink-3);
+  border-bottom: 1.5px solid var(--color-ink-3);
+  transform: rotate(45deg);
+  transition: transform 160ms var(--ease-out);
+}
+
+.cs-prompt-details[open] .cs-prompt-details-summary::after {
+  transform: rotate(-135deg);
 }
 
 .cs-prompt-preview {
