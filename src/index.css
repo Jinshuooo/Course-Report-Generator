@@ -1658,6 +1658,34 @@ textarea.cs-input {
   overscroll-behavior: contain;
 }
 
+.cs-modal-dialog,
+.cs-modal-dialog--with-footer .cs-modal-body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-hairline-strong) transparent;
+}
+
+.cs-modal-dialog::-webkit-scrollbar,
+.cs-modal-dialog--with-footer .cs-modal-body::-webkit-scrollbar {
+  width: 10px;
+}
+
+.cs-modal-dialog::-webkit-scrollbar-track,
+.cs-modal-dialog--with-footer .cs-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cs-modal-dialog::-webkit-scrollbar-thumb,
+.cs-modal-dialog--with-footer .cs-modal-body::-webkit-scrollbar-thumb {
+  background-color: rgba(55, 53, 47, 0.16);
+  border: 3px solid var(--color-card);
+  border-radius: var(--radius-pill);
+}
+
+.cs-modal-dialog::-webkit-scrollbar-thumb:hover,
+.cs-modal-dialog--with-footer .cs-modal-body::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(55, 53, 47, 0.28);
+}
+
 .cs-modal-footer {
   flex-shrink: 0;
   display: flex;
@@ -3567,6 +3595,21 @@ textarea.cs-input.cs-personalization-note {
 
 :root[data-theme='dark'] .cs-history-diff-add mark.hl {
   background: rgba(79, 199, 174, 0.30);
+}
+
+:root[data-theme='dark'] .cs-modal-dialog,
+:root[data-theme='dark'] .cs-modal-dialog--with-footer .cs-modal-body {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+:root[data-theme='dark'] .cs-modal-dialog::-webkit-scrollbar-thumb,
+:root[data-theme='dark'] .cs-modal-dialog--with-footer .cs-modal-body::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme='dark'] .cs-modal-dialog::-webkit-scrollbar-thumb:hover,
+:root[data-theme='dark'] .cs-modal-dialog--with-footer .cs-modal-body::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.26);
 }
 
 @media (prefers-reduced-motion: no-preference) {

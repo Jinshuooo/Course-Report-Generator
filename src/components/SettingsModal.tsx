@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAppContext } from '../contexts/AppContext';
 import { Modal, type ModalHandle } from './ui/Modal';
 import { APP_VERSION } from '../lib/version';
-import { Check, ExternalLink, Eye, EyeOff, Key } from 'lucide-react';
+import { Check, ExternalLink, Eye, EyeOff, Settings } from 'lucide-react';
 import { PersonalizationPanel } from './PersonalizationPanel';
 
 export interface SettingsModalProps {
@@ -55,7 +55,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
           flexShrink: 0,
         }}
       >
-        <Key size={18} />
+        <Settings size={18} />
       </div>
       <span>设置</span>
     </div>
