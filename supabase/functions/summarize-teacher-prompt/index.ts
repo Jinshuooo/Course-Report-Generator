@@ -39,7 +39,9 @@ const PLATFORM_DEEPSEEK_KEY = Deno.env.get('DEEPSEEK_API_KEY') ?? '';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_MODEL = Deno.env.get('DEEPSEEK_MODEL') ?? 'deepseek-v4-flash';
 const MAX_SAMPLES = Math.max(1, Math.min(6, Number(Deno.env.get('LEARN_MAX_SAMPLES') ?? 4)));
-const MAX_TOKENS_OUT = 2000;
+// deepseek-v4-flash 的 reasoning token 也计入 max_tokens：设 2000 时推理就吃掉 ~1700，
+// 输出 JSON 被截断（finish_reason=length）→ 解析失败。给足预算。
+const MAX_TOKENS_OUT = 6000;
 const STALE_JOB_MS = 10 * 60 * 1000;
 const MAX_TARGETS_PER_RUN = 8;
 
@@ -219,6 +221,9 @@ async function runForTeacher(
       .eq('id', job.id);
   };
 
+  // 失败时也要把模型和 token 用量记进 job，方便排查
+  let llmUsage: { tokensIn: number; tokensOut: number } | null = null;
+
   try {
     // 2) 待消费的已确认报告
     const { data: pending, error: pendingErr } = await admin
@@ -283,6 +288,7 @@ async function runForTeacher(
     const consolidateOnly = opts.consolidate && samples.length === 0;
     const payload = buildLearnerInput({ consolidateOnly, currentRules, manualNote, samples });
     const llm = await callLearner(apiKey, payload);
+    llmUsage = { tokensIn: llm.tokensIn, tokensOut: llm.tokensOut };
     const parsed = parseLearnerJson(llm.content);
 
     // 安全闸：模型返回空规则集但库里原本有生效规则 → 拒绝（不把规则库清空）
@@ -338,7 +344,11 @@ async function runForTeacher(
     return { teacherId, mode, status, versionBefore, versionAfter };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await finish({ status: 'failed', error: message.slice(0, 1000) });
+    await finish({
+      status: 'failed',
+      error: message.slice(0, 1000),
+      ...(llmUsage ? { model: DEEPSEEK_MODEL, tokens_in: llmUsage.tokensIn, tokens_out: llmUsage.tokensOut } : {}),
+    });
     return { teacherId, mode, status: 'failed', error: message };
   }
 }
@@ -418,7 +428,14 @@ async function callLearner(
   }
 
   const data = await res.json();
-  const content = data?.choices?.[0]?.message?.content;
+  const choice = data?.choices?.[0];
+  const content = choice?.message?.content;
+  if (choice?.finish_reason === 'length') {
+    throw new Error(
+      `DeepSeek output truncated: finish_reason=length, completion_tokens=${data?.usage?.completion_tokens ?? '?'} ` +
+        `(max_tokens=${MAX_TOKENS_OUT}, reasoning_tokens=${data?.usage?.completion_tokens_details?.reasoning_tokens ?? '?'})`,
+    );
+  }
   if (typeof content !== 'string') throw new Error('DeepSeek returned no content');
 
   return {
