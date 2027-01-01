@@ -3126,11 +3126,12 @@ textarea.cs-input.cs-report-editor-input {
 .cs-prompt-details-chevron {
   flex-shrink: 0;
   color: var(--color-ink-3);
+  transform: rotate(90deg);
   transition: transform 160ms var(--ease-out);
 }
 
 .cs-prompt-details[open] .cs-prompt-details-chevron {
-  transform: rotate(180deg);
+  transform: rotate(0deg);
 }
 
 .cs-prompt-preview {
